@@ -1,22 +1,101 @@
 package com.myfiles.launcher
 
-import android.Manifest
+import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.provider.DocumentsContract
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
+import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URLDecoder
 import java.net.URLEncoder
+import java.util.concurrent.Executors
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : ComponentActivity() {
+
+    companion object {
+        private const val PORT = 18080
+        @Volatile private var treeUri: Uri? = null
+        @Volatile private var serverStarted = false
+        private val pool = Executors.newCachedThreadPool()
+
+        @Synchronized
+        fun ensureServer(appCtx: Context, uri: Uri) {
+            treeUri = uri
+            if (serverStarted) return
+            serverStarted = true
+            pool.execute {
+                try {
+                    val ss = ServerSocket(PORT, 16, InetAddress.getByName("127.0.0.1")).apply {
+                        reuseAddress = true
+                    }
+                    while (true) {
+                        val client = ss.accept()
+                        pool.execute { handleClient(appCtx, client) }
+                    }
+                } catch (_: Exception) {
+                    serverStarted = false
+                }
+            }
+        }
+
+        private fun handleClient(ctx: Context, socket: Socket) {
+            socket.use { s ->
+                val reader = BufferedReader(InputStreamReader(s.getInputStream()))
+                val reqLine = reader.readLine() ?: return
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    if (line.isEmpty()) break
+                }
+                val parts = reqLine.split(" ")
+                val rawPath = parts.getOrNull(1)?.substringBefore("?")?.trimStart('/') ?: ""
+                val fileName = URLDecoder.decode(rawPath, "UTF-8")
+                val bytes = if (fileName.isNotEmpty() && !fileName.contains("..")) readDocBytes(ctx, fileName) else null
+                val out = s.getOutputStream()
+
+                if (bytes == null) {
+                    val msg = "File not found".toByteArray()
+                    out.write("HTTP/1.1 404 Not Found\r\nContent-Length: ${msg.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                    out.write(msg)
+                } else {
+                    val mime = if (fileName.endsWith(".json", true)) "application/json; charset=utf-8" else "text/html; charset=utf-8"
+                    val hdr = "HTTP/1.1 200 OK\r\nContent-Type: $mime\r\nContent-Length: ${bytes.size}\r\nCache-Control: no-store, no-cache, must-revalidate\r\nConnection: close\r\n\r\n"
+                    out.write(hdr.toByteArray())
+                    if (parts.firstOrNull() != "HEAD") out.write(bytes)
+                }
+                out.flush()
+            }
+        }
+
+        private fun readDocBytes(ctx: Context, targetName: String): ByteArray? {
+            val root = treeUri ?: return null
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+                root, DocumentsContract.getTreeDocumentId(root)
+            )
+            val cols = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME
+            )
+            ctx.contentResolver.query(childrenUri, cols, null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    if (c.getString(1) == targetName) {
+                        val docUri = DocumentsContract.buildDocumentUriUsingTree(root, c.getString(0))
+                        return ctx.contentResolver.openInputStream(docUri)?.use { it.readBytes() }
+                    }
+                }
+            }
+            return null
+        }
+    }
 
     private val prefs by lazy { getSharedPreferences("launcher_prefs", MODE_PRIVATE) }
     private val files = mutableListOf<String>()
@@ -30,7 +109,7 @@ class MainActivity : AppCompatActivity() {
             contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         } catch (_: Exception) {}
         prefs.edit().putString("tree_uri", uri.toString()).apply()
-        startLocalServer(uri)
+        ensureServer(applicationContext, uri)
         loadFiles()
     }
 
@@ -59,32 +138,27 @@ class MainActivity : AppCompatActivity() {
         listView.adapter = adapter
         listView.setOnItemClickListener { _, _, pos, _ -> openInChrome(files[pos]) }
 
-        findViewById<Button>(R.id.btnPickFolder).setOnClickListener { pickFolder.launch(null) }
-        findViewById<Button>(R.id.btnPickEmpty).setOnClickListener { pickFolder.launch(null) }
+        findViewById<Button>(R.id.btnPickFolder).setOnClickListener { openFolderPicker() }
+        findViewById<Button>(R.id.btnPickEmpty).setOnClickListener { openFolderPicker() }
         findViewById<Button>(R.id.btnRefresh).setOnClickListener { loadFiles() }
-
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 10)
-        }
     }
 
     override fun onResume() {
         super.onResume()
-        getSavedTree()?.let { startLocalServer(it) }
+        getSavedTree()?.let { ensureServer(applicationContext, it) }
         loadFiles()
+    }
+
+    private fun openFolderPicker() {
+        try {
+            pickFolder.launch(null)
+        } catch (e: Exception) {
+            Toast.makeText(this, "تعذر فتح منتقي الملفات: ${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun getSavedTree(): Uri? =
         prefs.getString("tree_uri", null)?.let { Uri.parse(it) }
-
-    private fun startLocalServer(uri: Uri) {
-        val i = Intent(this, LocalServerService::class.java)
-            .setAction(LocalServerService.ACTION_START)
-            .putExtra(LocalServerService.EXTRA_TREE_URI, uri.toString())
-        ContextCompat.startForegroundService(this, i)
-    }
 
     private fun loadFiles() {
         files.clear()
@@ -110,26 +184,31 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             files.sort()
-        } catch (_: Exception) {
-            Toast.makeText(this, "تعذرت قراءة المجلد — أعد اختياره", Toast.LENGTH_SHORT).show()
+            emptyMsg.text = "لا توجد ملفات HTML في هذا المجلد"
+        } catch (e: Exception) {
+            emptyMsg.text = "تعذرت قراءة المجلد — اضغط لاختياره مجدداً"
         }
 
-        emptyMsg.text = "لا توجد ملفات HTML في هذا المجلد"
         emptyBox.visibility = if (files.isEmpty()) View.VISIBLE else View.GONE
         adapter.notifyDataSetChanged()
     }
 
     private fun openInChrome(fileName: String) {
         val tree = getSavedTree() ?: return
-        startLocalServer(tree)
+        ensureServer(applicationContext, tree)
         val encoded = URLEncoder.encode(fileName, "UTF-8").replace("+", "%20")
-        val url = "http://127.0.0.1:${LocalServerService.PORT}/$encoded"
+        val url = "http://127.0.0.1:$PORT/$encoded"
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         try {
-            packageManager.getPackageInfo("com.android.chrome", 0)
             intent.setPackage("com.android.chrome")
-        } catch (_: Exception) {}
-        startActivity(intent)
+            startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            } catch (_: Exception) {
+                Toast.makeText(this, "لا يوجد متصفح متاح لفتح الرابط", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun pickIcon(title: String) = when {
