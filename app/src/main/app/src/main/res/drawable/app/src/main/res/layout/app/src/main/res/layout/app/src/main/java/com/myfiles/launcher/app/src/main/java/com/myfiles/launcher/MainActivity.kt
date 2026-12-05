@@ -113,34 +113,42 @@ class MainActivity : ComponentActivity() {
         loadFiles()
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
+        override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
+        try {
+            setContentView(R.layout.activity_main)
 
-        emptyBox = findViewById(R.id.emptyBox)
-        emptyMsg = findViewById(R.id.emptyMsg)
-        val listView = findViewById<ListView>(R.id.listFiles)
+            emptyBox = findViewById(R.id.emptyBox)
+            emptyMsg = findViewById(R.id.emptyMsg)
+            val listView = findViewById<ListView>(R.id.listFiles)
 
-        adapter = object : BaseAdapter() {
-            override fun getCount() = files.size
-            override fun getItem(pos: Int) = files[pos]
-            override fun getItemId(pos: Int) = pos.toLong()
-            override fun getView(pos: Int, convertView: View?, parent: ViewGroup): View {
-                val v = convertView ?: LayoutInflater.from(parent.context).inflate(R.layout.item_file, parent, false)
-                val name = files[pos]
-                val cleanTitle = name.replace(Regex("\\.html?$", RegexOption.IGNORE_CASE), "")
-                v.findViewById<TextView>(R.id.txtIcon).text = pickIcon(cleanTitle)
-                v.findViewById<TextView>(R.id.txtTitle).text = cleanTitle
-                v.findViewById<TextView>(R.id.txtSub).text = name
-                return v
+            adapter = object : BaseAdapter() {
+                override fun getCount() = files.size
+                override fun getItem(pos: Int) = files[pos]
+                override fun getItemId(pos: Int) = pos.toLong()
+                override fun getView(pos: Int, convertView: View?, parent: ViewGroup): View {
+                    val v = convertView ?: LayoutInflater.from(parent.context).inflate(R.layout.item_file, parent, false)
+                    val name = files[pos]
+                    val cleanTitle = name.replace(Regex("\\.html?$", RegexOption.IGNORE_CASE), "")
+                    v.findViewById<TextView>(R.id.txtIcon).text = pickIcon(cleanTitle)
+                    v.findViewById<TextView>(R.id.txtTitle).text = cleanTitle
+                    v.findViewById<TextView>(R.id.txtSub).text = name
+                    return v
+                }
             }
-        }
-        listView.adapter = adapter
-        listView.setOnItemClickListener { _, _, pos, _ -> openInChrome(files[pos]) }
+            listView.adapter = adapter
+            listView.setOnItemClickListener { _, _, pos, _ -> openInChrome(files[pos]) }
 
-        findViewById<Button>(R.id.btnPickFolder).setOnClickListener { openFolderPicker() }
-        findViewById<Button>(R.id.btnPickEmpty).setOnClickListener { openFolderPicker() }
-        findViewById<Button>(R.id.btnRefresh).setOnClickListener { loadFiles() }
+            findViewById<View>(R.id.btnPickFolder).setOnClickListener { openFolderPicker() }
+            findViewById<View>(R.id.btnPickEmpty).setOnClickListener { openFolderPicker() }
+            findViewById<View>(R.id.btnRefresh).setOnClickListener { loadFiles() }
+        } catch (e: Exception) {
+            val tv = TextView(this).apply {
+                text = "حدث خطأ:\n${e.stackTraceToString()}"
+                setPadding(32, 64, 32, 32)
+            }
+            setContentView(ScrollView(this).apply { addView(tv) })
+        }
     }
 
     override fun onResume() {
