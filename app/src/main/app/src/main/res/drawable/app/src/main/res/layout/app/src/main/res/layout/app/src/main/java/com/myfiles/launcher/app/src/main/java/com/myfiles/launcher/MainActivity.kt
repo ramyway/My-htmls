@@ -37,16 +37,12 @@ class MainActivity : ComponentActivity() {
             serverStarted = true
             pool.execute {
                 try {
-                    val ss = ServerSocket(PORT, 16, InetAddress.getByName("127.0.0.1")).apply {
-                        reuseAddress = true
-                    }
+                    val ss = ServerSocket(PORT, 16, InetAddress.getByName("127.0.0.1")).apply { reuseAddress = true }
                     while (true) {
                         val client = ss.accept()
                         pool.execute { handleClient(appCtx, client) }
                     }
-                } catch (_: Exception) {
-                    serverStarted = false
-                }
+                } catch (_: Exception) { serverStarted = false }
             }
         }
 
@@ -63,7 +59,6 @@ class MainActivity : ComponentActivity() {
                 val fileName = URLDecoder.decode(rawPath, "UTF-8")
                 val bytes = if (fileName.isNotEmpty() && !fileName.contains("..")) readDocBytes(ctx, fileName) else null
                 val out = s.getOutputStream()
-
                 if (bytes == null) {
                     val msg = "File not found".toByteArray()
                     out.write("HTTP/1.1 404 Not Found\r\nContent-Length: ${msg.size}\r\nConnection: close\r\n\r\n".toByteArray())
@@ -80,13 +75,8 @@ class MainActivity : ComponentActivity() {
 
         private fun readDocBytes(ctx: Context, targetName: String): ByteArray? {
             val root = treeUri ?: return null
-            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
-                root, DocumentsContract.getTreeDocumentId(root)
-            )
-            val cols = arrayOf(
-                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                DocumentsContract.Document.COLUMN_DISPLAY_NAME
-            )
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(root, DocumentsContract.getTreeDocumentId(root))
+            val cols = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME)
             ctx.contentResolver.query(childrenUri, cols, null, null, null)?.use { c ->
                 while (c.moveToNext()) {
                     if (c.getString(1) == targetName) {
@@ -106,9 +96,7 @@ class MainActivity : ComponentActivity() {
 
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null) return@registerForActivityResult
-        try {
-            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        } catch (_: Exception) {}
+        try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
         prefs.edit().putString("tree_uri", uri.toString()).apply()
         ensureServer(applicationContext, uri)
         loadFiles()
@@ -116,43 +104,33 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.parseColor("#F5F7FA"))
             setPadding(32, 48, 32, 32)
         }
-
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, 24)
         }
-
         val btnPick = Button(this).apply {
             text = "📁 اختيار المجلد"
             setOnClickListener { openFolderPicker() }
         }
-
         val btnRefresh = Button(this).apply {
             text = "🔄 تحديث"
             setOnClickListener { loadFiles() }
         }
-
         topBar.addView(btnPick, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         topBar.addView(btnRefresh, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-
         emptyMsg = TextView(this).apply {
             textSize = 16f
             gravity = Gravity.CENTER
             setTextColor(Color.DKGRAY)
             setPadding(16, 48, 16, 48)
         }
-
-        val listView = ListView(this).apply {
-            dividerHeight = 12
-        }
-
+        val listView = ListView(this).apply { dividerHeight = 12 }
         adapter = object : BaseAdapter() {
             override fun getCount() = files.size
             override fun getItem(pos: Int) = files[pos]
@@ -161,7 +139,7 @@ class MainActivity : ComponentActivity() {
                 val name = files[pos]
                 val cleanTitle = name.replace(Regex("\\.html?$", RegexOption.IGNORE_CASE), "")
                 return TextView(this@MainActivity).apply {
-                    text = "${pickIcon(cleanTitle)}  $cleanTitle"
+                    text = "📄  $cleanTitle"
                     textSize = 18f
                     setTypeface(null, Typeface.BOLD)
                     setTextColor(Color.BLACK)
@@ -172,11 +150,9 @@ class MainActivity : ComponentActivity() {
         }
         listView.adapter = adapter
         listView.setOnItemClickListener { _, _, pos, _ -> openInChrome(files[pos]) }
-
         root.addView(topBar)
         root.addView(emptyMsg)
         root.addView(listView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-
         setContentView(root)
     }
 
@@ -189,15 +165,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openFolderPicker() {
-        try {
-            pickFolder.launch(null)
-        } catch (e: Exception) {
-            Toast.makeText(this, "تعذر فتح منتقي الملفات: ${e.message}", Toast.LENGTH_LONG).show()
-        }
+        try { pickFolder.launch(null) } catch (e: Exception) { Toast.makeText(this, "تعذر فتح منتقي الملفات", Toast.LENGTH_SHORT).show() }
     }
 
-    private fun getSavedTree(): Uri? =
-        prefs.getString("tree_uri", null)?.let { Uri.parse(it) }
+    private fun getSavedTree(): Uri? = prefs.getString("tree_uri", null)?.let { Uri.parse(it) }
 
     private fun loadFiles() {
         files.clear()
@@ -208,18 +179,13 @@ class MainActivity : ComponentActivity() {
             adapter.notifyDataSetChanged()
             return
         }
-
         try {
-            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
-                tree, DocumentsContract.getTreeDocumentId(tree)
-            )
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
             val cols = arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
             contentResolver.query(childrenUri, cols, null, null, null)?.use { c ->
                 while (c.moveToNext()) {
                     val name = c.getString(0) ?: continue
-                    if (name.endsWith(".html", true) || name.endsWith(".htm", true)) {
-                        files.add(name)
-                    }
+                    if (name.endsWith(".html", true) || name.endsWith(".htm", true)) files.add(name)
                 }
             }
             files.sort()
@@ -227,7 +193,6 @@ class MainActivity : ComponentActivity() {
         } catch (_: Exception) {
             emptyMsg.text = "تعذرت قراءة المجلد — اضغط لاختياره مجدداً"
         }
-
         emptyMsg.visibility = if (files.isEmpty()) View.VISIBLE else View.GONE
         adapter.notifyDataSetChanged()
     }
@@ -242,15 +207,7 @@ class MainActivity : ComponentActivity() {
             intent.setPackage("com.android.chrome")
             startActivity(intent)
         } catch (_: Exception) {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-            } catch (_: Exception) {
-                Toast.makeText(this, "لا يوجد متصفح متاح لفتح الرابط", Toast.LENGTH_SHORT).show()
-            }
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Exception) { Toast.makeText(this, "لا يوجد متصفح متاح", Toast.LENGTH_SHORT).show() }
         }
     }
-
-    private fun pickIcon(title: String) = when {
-        title.contains("مفكرتي") -> "📒"
-        title.contains("اجازات") || title.contains("حضور") -> "📅"
-        
+}
