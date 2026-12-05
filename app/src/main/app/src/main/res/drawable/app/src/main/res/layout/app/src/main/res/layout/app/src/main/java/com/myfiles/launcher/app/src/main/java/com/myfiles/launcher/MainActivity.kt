@@ -2,10 +2,12 @@ package com.myfiles.launcher
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
-import android.view.LayoutInflater
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
@@ -100,7 +102,6 @@ class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("launcher_prefs", MODE_PRIVATE) }
     private val files = mutableListOf<String>()
     private lateinit var adapter: BaseAdapter
-    private lateinit var emptyBox: View
     private lateinit var emptyMsg: TextView
 
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -113,48 +114,78 @@ class MainActivity : ComponentActivity() {
         loadFiles()
     }
 
-        override fun onCreate(savedInstanceState: Bundle?) {
+    override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        try {
-            setContentView(R.layout.activity_main)
 
-            emptyBox = findViewById(R.id.emptyBox)
-            emptyMsg = findViewById(R.id.emptyMsg)
-            val listView = findViewById<ListView>(R.id.listFiles)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#F5F7FA"))
+            setPadding(32, 48, 32, 32)
+        }
 
-            adapter = object : BaseAdapter() {
-                override fun getCount() = files.size
-                override fun getItem(pos: Int) = files[pos]
-                override fun getItemId(pos: Int) = pos.toLong()
-                override fun getView(pos: Int, convertView: View?, parent: ViewGroup): View {
-                    val v = convertView ?: LayoutInflater.from(parent.context).inflate(R.layout.item_file, parent, false)
-                    val name = files[pos]
-                    val cleanTitle = name.replace(Regex("\\.html?$", RegexOption.IGNORE_CASE), "")
-                    v.findViewById<TextView>(R.id.txtIcon).text = pickIcon(cleanTitle)
-                    v.findViewById<TextView>(R.id.txtTitle).text = cleanTitle
-                    v.findViewById<TextView>(R.id.txtSub).text = name
-                    return v
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 24)
+        }
+
+        val btnPick = Button(this).apply {
+            text = "📁 اختيار المجلد"
+            setOnClickListener { openFolderPicker() }
+        }
+
+        val btnRefresh = Button(this).apply {
+            text = "🔄 تحديث"
+            setOnClickListener { loadFiles() }
+        }
+
+        topBar.addView(btnPick, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        topBar.addView(btnRefresh, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        emptyMsg = TextView(this).apply {
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(Color.DKGRAY)
+            setPadding(16, 48, 16, 48)
+        }
+
+        val listView = ListView(this).apply {
+            dividerHeight = 12
+        }
+
+        adapter = object : BaseAdapter() {
+            override fun getCount() = files.size
+            override fun getItem(pos: Int) = files[pos]
+            override fun getItemId(pos: Int) = pos.toLong()
+            override fun getView(pos: Int, convertView: View?, parent: ViewGroup): View {
+                val name = files[pos]
+                val cleanTitle = name.replace(Regex("\\.html?$", RegexOption.IGNORE_CASE), "")
+                return TextView(this@MainActivity).apply {
+                    text = "${pickIcon(cleanTitle)}  $cleanTitle"
+                    textSize = 18f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(Color.BLACK)
+                    setBackgroundColor(Color.WHITE)
+                    setPadding(32, 36, 32, 36)
                 }
             }
-            listView.adapter = adapter
-            listView.setOnItemClickListener { _, _, pos, _ -> openInChrome(files[pos]) }
-
-            findViewById<View>(R.id.btnPickFolder).setOnClickListener { openFolderPicker() }
-            findViewById<View>(R.id.btnPickEmpty).setOnClickListener { openFolderPicker() }
-            findViewById<View>(R.id.btnRefresh).setOnClickListener { loadFiles() }
-        } catch (e: Exception) {
-            val tv = TextView(this).apply {
-                text = "حدث خطأ:\n${e.stackTraceToString()}"
-                setPadding(32, 64, 32, 32)
-            }
-            setContentView(ScrollView(this).apply { addView(tv) })
         }
+        listView.adapter = adapter
+        listView.setOnItemClickListener { _, _, pos, _ -> openInChrome(files[pos]) }
+
+        root.addView(topBar)
+        root.addView(emptyMsg)
+        root.addView(listView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        setContentView(root)
     }
 
     override fun onResume() {
         super.onResume()
-        getSavedTree()?.let { ensureServer(applicationContext, it) }
-        loadFiles()
+        try {
+            getSavedTree()?.let { ensureServer(applicationContext, it) }
+            loadFiles()
+        } catch (_: Exception) {}
     }
 
     private fun openFolderPicker() {
@@ -172,8 +203,8 @@ class MainActivity : ComponentActivity() {
         files.clear()
         val tree = getSavedTree()
         if (tree == null) {
-            emptyMsg.text = "اختر المجلد الذي يحتوي على ملفات HTML\n(مثل Download/MyApps)"
-            emptyBox.visibility = View.VISIBLE
+            emptyMsg.text = "اضغط على (اختيار المجلد) بالأعلى لتحديد مجلد ملفات HTML"
+            emptyMsg.visibility = View.VISIBLE
             adapter.notifyDataSetChanged()
             return
         }
@@ -193,11 +224,11 @@ class MainActivity : ComponentActivity() {
             }
             files.sort()
             emptyMsg.text = "لا توجد ملفات HTML في هذا المجلد"
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             emptyMsg.text = "تعذرت قراءة المجلد — اضغط لاختياره مجدداً"
         }
 
-        emptyBox.visibility = if (files.isEmpty()) View.VISIBLE else View.GONE
+        emptyMsg.visibility = if (files.isEmpty()) View.VISIBLE else View.GONE
         adapter.notifyDataSetChanged()
     }
 
@@ -222,7 +253,4 @@ class MainActivity : ComponentActivity() {
     private fun pickIcon(title: String) = when {
         title.contains("مفكرتي") -> "📒"
         title.contains("اجازات") || title.contains("حضور") -> "📅"
-        title.contains("أرض") || title.contains("ارض") -> "🌾"
-        else -> "📄"
-    }
-}
+        
